@@ -218,4 +218,4 @@ docs/screenshots/spark-ui.png
 
 ## Author
 
-Portfolio project by the repository owner. Update this section with your name, GitHub profile and contact information before publishing.
+Portfolio project by Dinh Nhat Luan
