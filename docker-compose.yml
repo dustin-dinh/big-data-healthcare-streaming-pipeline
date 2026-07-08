@@ -1,0 +1,153 @@
+services:
+  zookeeper:
+    image: confluentinc/cp-zookeeper:7.5.0
+    container_name: dll-zookeeper
+    environment:
+      ZOOKEEPER_CLIENT_PORT: 2181
+    ports:
+      - "2181:2181"
+
+  kafka:
+    image: confluentinc/cp-kafka:7.5.0
+    container_name: dll-kafka
+    depends_on:
+      - zookeeper
+    ports:
+      - "9092:9092"
+      - "29092:29092"
+    environment:
+      KAFKA_ZOOKEEPER_CONNECT: dll-zookeeper:2181
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://dll-kafka:9092,PLAINTEXT_HOST://localhost:29092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+
+  spark-master:
+    image: spark:3.5.1
+    container_name: dll-spark-master
+    command: ["/opt/spark/bin/spark-class", "org.apache.spark.deploy.master.Master"]
+    ports:
+      - "8080:8080"
+      - "7077:7077"
+    volumes:
+      - ./data:/data
+      - ./src:/opt/project/src
+      - ./notebooks:/opt/project/notebooks
+
+  spark-worker:
+    image: spark:3.5.1
+    container_name: dll-spark-worker
+    depends_on:
+      - spark-master
+    command: ["/opt/spark/bin/spark-class", "org.apache.spark.deploy.worker.Worker", "spark://dll-spark-master:7077"]
+    volumes:
+      - ./data:/data
+      - ./src:/opt/project/src
+      - ./notebooks:/opt/project/notebooks
+
+  jupyter:
+    image: quay.io/jupyter/pyspark-notebook:latest
+    container_name: dll-jupyter
+    ports:
+      - "8888:8888"
+    volumes:
+      - ./data:/data
+      - ./src:/home/jovyan/work/src
+      - ./notebooks:/home/jovyan/work/notebooks
+    environment:
+      - JUPYTER_TOKEN=${JUPYTER_TOKEN:-change_me_jupyter_token}
+      - POSTGRES_DB_URL=${POSTGRES_DB_URL:-postgresql://admin:postgres_password_change_me@dll-postgres:5432/healthcaredb}
+
+  dll-postgres:
+    image: postgres:13
+    container_name: dll-postgres
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-admin}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres_password_change_me}
+      POSTGRES_DB: ${POSTGRES_DB:-healthcaredb}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+  dll-grafana:
+    image: grafana/grafana:latest
+    container_name: dll-grafana
+    ports:
+      - "3000:3000"
+    environment:
+      - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_ADMIN_PASSWORD:-grafana_password_change_me}
+      - GF_SECURITY_ALLOW_EMBEDDING=true
+      - GF_AUTH_ANONYMOUS_ENABLED=true
+      - GF_AUTH_ANONYMOUS_ORG_ROLE=Viewer
+      - GF_SERVER_ROOT_URL=http://localhost:3000
+    depends_on:
+      - dll-postgres
+    volumes:
+      - grafana_data:/var/lib/grafana
+
+  # ==========================================
+  # CẤU HÌNH AIRFLOW (PHIÊN BẢN CHẠY PHÁT ĂN LUÔN)
+  # ==========================================
+  dll-airflow:
+    image: apache/airflow:2.7.1-python3.10
+    container_name: dll-airflow
+    user: root
+    volumes:
+      - ./dags:/opt/airflow/dags
+      - ./data:/opt/airflow/data
+      - /var/run/docker.sock:/var/run/docker.sock 
+    entrypoint: /bin/bash
+    command: >
+      -c "
+      echo '1. Cai dat Docker CLI...' &&
+      curl -fsSLO https://download.docker.com/linux/static/stable/x86_64/docker-24.0.5.tgz &&
+      tar xzvf docker-24.0.5.tgz &&
+      mv docker/docker /usr/local/bin/ &&
+      rm -rf docker docker-24.0.5.tgz &&
+      echo '2. Mo khoa Socket va Thu muc...' &&
+      chmod 666 /var/run/docker.sock &&
+      chown -R airflow: /opt/airflow &&
+      echo '3. Khoi dong Airflow Standalone...' &&
+      su - airflow -c '
+      export AIRFLOW_HOME=/opt/airflow &&
+      export AIRFLOW__CORE__EXECUTOR=SequentialExecutor &&
+      export AIRFLOW__CORE__LOAD_EXAMPLES=False &&
+      export AIRFLOW__WEBSERVER__WEB_SERVER_PORT=8081 &&
+      airflow db migrate &&
+      airflow users create --username ${AIRFLOW_ADMIN_USER:-admin} --password ${AIRFLOW_ADMIN_PASSWORD:-airflow_password_change_me} --firstname Admin --lastname User --role Admin --email ${AIRFLOW_ADMIN_EMAIL:-admin@example.com} || true &&
+      exec airflow standalone
+      '
+      "
+    ports:
+      - "8081:8081"
+
+  dll-streamlit:
+    build:
+      context: .
+      dockerfile: Dockerfile.streamlit
+    container_name: dll-streamlit
+    depends_on:
+      - kafka
+      - spark-master
+      - jupyter
+      - dll-postgres
+      - dll-grafana
+    ports:
+      - "8501:8501"
+    volumes:
+      - ./data:/data
+      - ./src:/app/src:ro
+      - ./streamlit_app.py:/app/streamlit_app.py:ro
+      - /var/run/docker.sock:/var/run/docker.sock
+    environment:
+      - GRAFANA_URL=http://localhost:3000
+      - GRAFANA_DASHBOARD_URL=http://localhost:3000
+      - SPARK_UI_URL=http://localhost:8080
+      - AIRFLOW_URL=http://localhost:8081
+      - POSTGRES_USER=${POSTGRES_USER:-admin}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-postgres_password_change_me}
+      - POSTGRES_DB=${POSTGRES_DB:-healthcaredb}
+volumes:
+  postgres_data:
+  grafana_data:

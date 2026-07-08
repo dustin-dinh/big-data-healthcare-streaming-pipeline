@@ -1,0 +1,73 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.Python
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+.ipynb_checkpoints/
+
+# Virtual environments
+.venv/
+venv/
+env/
+ENV/
+
+# Environment and local secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.crt
+
+# Logs and local runtime state
+*.log
+logs/
+data/logs/*
+!data/logs/.gitkeep
+
+# Docker and local tooling
+tools/docker-portable/
+.docker/
+
+# Generated data and lakehouse outputs
+data/raw/*
+data/bronze/*
+data/silver/*
+data/gold/*
+data/checkpoints/*
+data/models/*
+data/runs/*
+!data/raw/.gitkeep
+!data/bronze/.gitkeep
+!data/silver/.gitkeep
+!data/gold/.gitkeep
+!data/checkpoints/.gitkeep
+!data/models/.gitkeep
+!data/runs/.gitkeep
+
+# Model artifacts, datasets and benchmark exports
+*.parquet
+*.pkl
+*.joblib
+*.onnx
+*.h5
+*.csv
+!docs/**/*.csv
+
+# Backups and local assistant metadata
+_repo_cleanup_backup/
+.git_broken_backup/
+.agents/
+.codex/
+
+# OS / IDE files
+.DS_Store
+Thumbs.db
+desktop.ini
+.idea/
+.vscode/
